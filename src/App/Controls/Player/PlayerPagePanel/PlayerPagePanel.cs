@@ -67,6 +67,7 @@ namespace Bili.App.Controls.Player
         private ContentPresenter _footerHost;
         private ISettingsToolkit _settingsToolkit;
         private ButtonBase _expandButton;
+        private bool _logNextSizeChange;
 
         /// <summary>
         /// Initializes a new instance of the <see cref="PlayerPagePanel"/> class.
@@ -186,7 +187,16 @@ namespace Bili.App.Controls.Player
 
         private void OnSizeChanged(object sender, SizeChangedEventArgs e)
         {
-            if (ViewModel.MediaPlayerViewModel.DisplayMode != Models.Enums.PlayerDisplayMode.Default)
+            var displayMode = ViewModel?.MediaPlayerViewModel?.DisplayMode ?? Models.Enums.PlayerDisplayMode.Default;
+            if (displayMode != Models.Enums.PlayerDisplayMode.Default || _logNextSizeChange)
+            {
+                AppLogger.Info(
+                    "PlayerLayout",
+                    $"Panel size changed: previous={e.PreviousSize.Width:0.##}x{e.PreviousSize.Height:0.##}, new={e.NewSize.Width:0.##}x{e.NewSize.Height:0.##}. {GetDisplayDiagnostics(ApplicationView.GetForCurrentView())}");
+                _logNextSizeChange = false;
+            }
+
+            if (displayMode != Models.Enums.PlayerDisplayMode.Default)
             {
                 return;
             }
@@ -247,7 +257,11 @@ namespace Bili.App.Controls.Player
             if (displayMode != Models.Enums.PlayerDisplayMode.Default)
             {
                 // 全屏/全窗口模式下直接铺满
-                _playerComponent.Height = Window.Current.Bounds.Height;
+                var windowHeight = Window.Current.Bounds.Height;
+                AppLogger.Info(
+                    "PlayerLayout",
+                    $"Sizing player for expanded mode: mode={displayMode}, windowHeight={windowHeight:0.##}, currentHeight={_playerComponent.Height:0.##}. {GetDisplayDiagnostics(ApplicationView.GetForCurrentView())}");
+                _playerComponent.Height = windowHeight;
                 return;
             }
 
@@ -261,6 +275,9 @@ namespace Bili.App.Controls.Player
             var targetHeight = Math.Max(240d, width * 9d / 16d);
             if (Math.Abs(_playerComponent.Height - targetHeight) > 1)
             {
+                AppLogger.Info(
+                    "PlayerLayout",
+                    $"Sizing player for standard mode: rootWidth={width:0.##}, targetHeight={targetHeight:0.##}, currentHeight={_playerComponent.Height:0.##}. {GetDisplayDiagnostics(ApplicationView.GetForCurrentView())}");
                 _playerComponent.Height = targetHeight;
             }
         }
@@ -292,6 +309,11 @@ namespace Bili.App.Controls.Player
             }
 
             var appView = ApplicationView.GetForCurrentView();
+            _logNextSizeChange = true;
+            AppLogger.Info(
+                "PlayerLayout",
+                $"Applying display mode: requested={mediaVM.DisplayMode}, {GetDisplayDiagnostics(appView)}");
+
             if (mediaVM.DisplayMode == Models.Enums.PlayerDisplayMode.Default)
             {
                 ToggleFullPlayerState(false);
@@ -303,6 +325,8 @@ namespace Bili.App.Controls.Player
                 {
                     await appView.TryEnterViewModeAsync(ApplicationViewMode.Default).AsTask();
                 }
+
+                AppLogger.Info("PlayerLayout", $"Applied default display mode. {GetDisplayDiagnostics(appView)}");
             }
             else if (mediaVM.DisplayMode == Models.Enums.PlayerDisplayMode.FullWindow)
             {
@@ -317,7 +341,20 @@ namespace Bili.App.Controls.Player
                 ToggleFullPlayerState(true);
                 if (!appView.IsFullScreenMode)
                 {
-                    appView.TryEnterFullScreenMode();
+                    var entered = appView.TryEnterFullScreenMode();
+                    var message = $"TryEnterFullScreenMode returned={entered}. {GetDisplayDiagnostics(appView)}";
+                    if (entered)
+                    {
+                        AppLogger.Info("PlayerLayout", message);
+                    }
+                    else
+                    {
+                        AppLogger.Warn("PlayerLayout", message);
+                    }
+                }
+                else
+                {
+                    AppLogger.Info("PlayerLayout", $"Already in system full-screen mode. {GetDisplayDiagnostics(appView)}");
                 }
             }
             else if (mediaVM.DisplayMode == Models.Enums.PlayerDisplayMode.CompactOverlay)
@@ -328,6 +365,19 @@ namespace Bili.App.Controls.Player
                     await appView.TryEnterViewModeAsync(ApplicationViewMode.CompactOverlay).AsTask();
                 }
             }
+        }
+
+        private string GetDisplayDiagnostics(ApplicationView appView)
+        {
+            var windowBounds = Window.Current.Bounds;
+            var visibleBounds = appView.VisibleBounds;
+            return $"displayMode={ViewModel?.MediaPlayerViewModel?.DisplayMode}, systemFullScreen={appView.IsFullScreenMode}, viewMode={appView.ViewMode}, "
+                + $"windowBounds={windowBounds.Width:0.##}x{windowBounds.Height:0.##}, "
+                + $"visibleBounds={visibleBounds.X:0.##},{visibleBounds.Y:0.##} {visibleBounds.Width:0.##}x{visibleBounds.Height:0.##}, "
+                + $"panel={ActualWidth:0.##}x{ActualHeight:0.##}, "
+                + $"root={(_rootGrid?.ActualWidth ?? 0):0.##}x{(_rootGrid?.ActualHeight ?? 0):0.##}, "
+                + $"player={(_playerComponent?.ActualWidth ?? 0):0.##}x{(_playerComponent?.ActualHeight ?? 0):0.##}, "
+                + $"playerHeightProperty={(_playerComponent?.Height ?? 0):0.##}";
         }
 
         /// <summary>

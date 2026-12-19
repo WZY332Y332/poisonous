@@ -407,9 +407,21 @@ namespace Bili.ViewModels.Uwp.Core
 
         private void OnViewVisibleBoundsChanged(ApplicationView sender, object args)
         {
+            if (sender.IsFullScreenMode || DisplayMode == PlayerDisplayMode.FullScreen)
+            {
+                var bounds = sender.VisibleBounds;
+                Bili.Models.App.Other.AppLogger.Info(
+                    "PlayerLayout",
+                    $"Visible bounds changed: systemFullScreen={sender.IsFullScreenMode}, displayMode={DisplayMode}, "
+                        + $"bounds={bounds.X:0.##},{bounds.Y:0.##} {bounds.Width:0.##}x{bounds.Height:0.##}");
+            }
+
             // 如果用户通过窗口按钮手动退出全屏状态，则播放器调整为默认模式.
             if (!sender.IsFullScreenMode && DisplayMode == PlayerDisplayMode.FullScreen)
             {
+                Bili.Models.App.Other.AppLogger.Info(
+                    "PlayerLayout",
+                    "System left full-screen mode; resetting player display mode to Default.");
                 DisplayMode = PlayerDisplayMode.Default;
             }
         }
